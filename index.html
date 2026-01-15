@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
+    <title>STAK GUIDED</title>
+    <style>
+        * { box-sizing: border-box; touch-action: none; }
+        body {
+            font-family: -apple-system, system-ui, sans-serif;
+            background-color: #05050a; color: #fff;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            height: 100vh; width: 100vw; margin: 0; overflow: hidden;
+        }
+        #bg-canvas { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -1; filter: blur(80px); opacity: 0.4; }
+        
+        #game-container { 
+            position: relative; border-radius: 32px; overflow: hidden; 
+            background: rgba(0, 0, 0, 0.9); border: 2px solid rgba(255,255,255,0.2);
+            height: 448px; width: 320px; box-shadow: 0 30px 80px rgba(0,0,0,1);
+        }
+        canvas { display: block; width: 100%; height: 100%; }
+
+        .ui-bottom {
+            width: 320px; background: #fff; border-radius: 28px;
+            padding: 15px; margin-top: 20px; color: #1a1a2e;
+            display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;
+        }
+        .stat { text-align: center; }
+        .label { font-size: 9px; font-weight: 800; color: #8e9aaf; text-transform: uppercase; margin-bottom: 3px; }
+        .value { font-size: 16px; font-weight: 900; }
+
+        .header-bar {
+            width: 320px; display: flex; justify-content: space-between; align-items: center;
+            margin-bottom: 15px; padding: 0 5px;
+        }
+        .coin-box { background: rgba(255,255,255,0.1); padding: 8px 15px; border-radius: 20px; font-weight: 900; color: #FFD700; border: 1px solid rgba(255,215,0,0.5); }
+        .bomb-btn { background: linear-gradient(180deg, #FF4B2B, #FF416C); color: #fff; border: none; padding: 10px 18px; border-radius: 18px; font-weight: 800; font-size: 12px; }
+
+        .screen {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(5,5,10,0.98); z-index: 1000;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            backdrop-filter: blur(20px); padding: 30px; text-align: center;
+        }
+        .btn-main { background: #fff; color: #000; border: none; padding: 20px 50px; border-radius: 24px; font-weight: 800; font-size: 20px; cursor: pointer; }
+        .hidden { display: none !important; }
+
+        /* Animation Main Guidée */
+        @keyframes fingerTap {
+            0%, 100% { transform: translateY(0) scale(1); }
+            50% { transform: translateY(10px) scale(0.9); }
+        }
+        .guide-hand {
+            position: absolute; font-size: 40px; z-index: 100;
+            pointer-events: none; animation: fingerTap 1s infinite;
+        }
+
+        /* Schéma Animé Menu */
+        .schema { display: flex; flex-direction: column; gap: 5px; margin: 20px 0; position: relative; height: 160px; justify-content: flex-end; }
+        .schema-cube { width: 45px; height: 45px; border-radius: 10px; margin: 0 auto; border: 2px solid rgba(255,255,255,0.2); }
+        @keyframes fallIn {
+            0% { transform: translateY(-100px); opacity: 0; }
+            100% { transform: translateY(0); opacity: 1; }
+        }
+        .falling-cube { animation: fallIn 1s infinite cubic-bezier(0.25, 0.46, 0.45, 0.94); }
+    </style>
+</head>
+<body>
+    <canvas id="bg-canvas"></canvas>
+
+    <div id="start-screen" class="screen">
+        <h1 style="font-size: 70px; font-weight: 900; letter-spacing: -4px; margin-bottom: 30px;">STAK</h1>
+        <button class="btn-main" onclick="Game.start()">JOUER</button>
+    </div>
+
+    <div id="win-screen" class="screen hidden">
+        <h2 style="color: #34C759; font-size: 32px; font-weight: 900;">NIVEAU RÉUSSI !</h2>
+        <button class="btn-main" onclick="Game.nextLevel()">CONTINUER</button>
+    </div>
+
+    <div id="game-over" class="screen hidden">
+        <h2 style="color: #FF3B30; font-size: 32px;">GAME OVER</h2>
+        <div id="final-score" style="font-size: 50px; font-weight: 900; margin: 10px 0;">0</div>
+        <button class="btn-main" onclick="Game.start()">REESSAYER</button>
+    </div>
+
+    <div id="game-view" class="hidden">
+        <div class="header-bar">
+            <div class="coin-box">🟡 <span id="ui-coins">0</span></div>
+            <button id="ui-bomb" class="bomb-btn" onclick="Game.useBomb()">BOMBE (50)</button>
+        </div>
+        
+        <div id="game-container">
+            <canvas id="gameCanvas"></canvas>
+            <div id="guide-hand" class="guide-hand hidden">👆</div>
+        </div>
+
+        <div class="ui-bottom">
+            <div class="stat"><div class="label">Niveau</div><div class="value" id="ui-lvl">1</div></div>
+            <div class="stat"><div class="label">Score</div><div class="value"><span id="score">0</span>/<span id="target">300</span></div></div>
+            <div class="stat"><div class="label">Meilleur</div><div class="value" id="ui-best">0</div></div>
+        </div>
+    </div>
+
+<script>
+    const COLORS = [null, '#FF3B30', '#007AFF', '#34C759', '#FFFF00', '#FF8C00', '#F2F2F7'];
+    const CELL = 64; const COLS = 5; const ROWS = 7;
+
+    const Game = {
+        state: { 
+            playing: false, grid: [], score: 0, coins: parseInt(localStorage.getItem('stakCoins')) || 0,
+            best: localStorage.getItem('stakBest') || 0, level: 1, target: 300, speed: 22, 
+            falling: null, particles: [], floatingTexts: [], mouseX: 2, isDragging: false,
+            tutorialStep: 0
+        },
+
+        init() {
+            this.canvas = document.getElementById('gameCanvas');
+            this.ctx = this.canvas.getContext('2d');
+            this.setupEvents();
+            this.initBg();
+            this.updateUI();
+        },
+
+        initBg() {
+            const bg = document.getElementById('bg-canvas');
+            const bctx = bg.getContext('2d');
+            bg.width = window.innerWidth; bg.height = window.innerHeight;
+            let dots = Array(6).fill().map(() => ({ x: Math.random()*bg.width, y: Math.random()*bg.height, r: 200, vx: Math.random()-0.3, vy: Math.random()-0.3, c: COLORS[Math.floor(Math.random()*6)+1] }));
+            const anim = () => { bctx.clearRect(0,0,bg.width, bg.height); dots.forEach(d => { d.x+=d.vx; d.y+=d.vy; if(d.x<0||d.x>bg.width) d.vx*=-1; if(d.y<0||d.y>bg.height) d.vy*=-1; bctx.beginPath(); bctx.fillStyle=d.c; bctx.arc(d.x,d.y,d.r,0,Math.PI*2); bctx.fill(); }); requestAnimationFrame(anim); };
+            anim();
+        },
+
+        setupEvents() {
+            const updateX = (e) => {
+                if(!this.state.playing) return;
+                const rect = this.canvas.getBoundingClientRect();
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const x = clientX - rect.left;
+                this.state.mouseX = Math.max(0, Math.min(COLS-1, Math.floor(x / CELL)));
+            };
+            this.canvas.addEventListener('mousedown', (e) => { if(!this.state.playing || this.state.falling) return; this.state.isDragging = true; updateX(e); });
+            window.addEventListener('mousemove', (e) => { if(this.state.isDragging) updateX(e); });
+            window.addEventListener('mouseup', () => { if(this.state.isDragging) { this.state.isDragging = false; this.drop(); } });
+            this.canvas.addEventListener('touchstart', (e) => { e.preventDefault(); if(!this.state.playing || this.state.falling) return; this.state.isDragging = true; updateX(e); }, {passive:false});
+            this.canvas.addEventListener('touchmove', (e) => { e.preventDefault(); updateX(e); }, {passive:false});
+            this.canvas.addEventListener('touchend', (e) => { e.preventDefault(); if(this.state.isDragging) { this.state.isDragging = false; this.drop(); } }, {passive:false});
+        },
+
+        start(reset = true) {
+            if(reset) { this.state.level = 1; this.state.score = 0; this.state.target = 300; this.state.speed = 22; this.state.tutorialStep = 1; }
+            this.state.grid = Array(COLS).fill().map(() => Array(ROWS).fill(null));
+            
+            // Mise en place du tuto interactif au Niveau 1
+            if(this.state.level === 1) {
+                this.state.grid[2][6] = { col: 1, t: Date.now(), dead: false }; // Rouge en bas
+                this.state.grid[2][5] = { col: 2, t: Date.now(), dead: false }; // Bleu au milieu
+                this.state.active = { c: 1 }; // Prochain cube est Rouge pour faire le Sandwich
+                this.state.next = { c: 3 };
+                this.showGuide(true);
+            } else {
+                this.state.active = { c: Math.floor(Math.random()*6)+1 };
+                this.state.next = { c: Math.floor(Math.random()*6)+1 };
+                this.showGuide(false);
+            }
+
+            this.state.playing = true;
+            document.querySelectorAll('.screen').forEach(s => s.classList.add('hidden'));
+            document.getElementById('game-view').classList.remove('hidden');
+            this.resize(); this.updateUI(); this.loop();
+        },
+
+        showGuide(show) {
+            const hand = document.getElementById('guide-hand');
+            if(show) {
+                hand.classList.remove('hidden');
+                hand.style.left = (2 * CELL + 20) + "px";
+                hand.style.top = "60px";
+            } else {
+                hand.classList.add('hidden');
+            }
+        },
+
+        nextLevel() { 
+            this.vibrate(200);
+            this.state.level++; 
+            this.state.target += 500; 
+            this.state.speed += 3; 
+            this.start(false); 
+        },
+
+        resize() { const dpr = window.devicePixelRatio || 1; this.canvas.width = (COLS * CELL) * dpr; this.canvas.height = (ROWS * CELL) * dpr; this.ctx.scale(dpr, dpr); },
+
+        vibrate(ms) { if (navigator.vibrate) navigator.vibrate(ms); },
+
+        drop() {
+            if(!this.state.playing || this.state.falling) return;
+            const c = this.state.mouseX;
+            if(this.state.grid[c][0]) { this.gameOver(); return; }
+            let rT = -1; for(let r=ROWS-1; r>=0; r--) { if(!this.state.grid[c][r]) { rT=r; break; } }
+            if(rT !== -1) { 
+                if(this.state.level === 1) this.showGuide(false);
+                this.state.falling = { x: c*CELL, y: -CELL, ty: rT*CELL, c, r: rT, col: this.state.active.c }; 
+                this.state.active = this.state.next; 
+                this.state.next = { c: Math.floor(Math.random()*6)+1 }; 
+                this.updateUI(); 
+            }
+        },
+
+        useBomb() {
+            if(this.state.coins >= 50 && this.state.playing) {
+                this.state.coins -= 50; this.vibrate(100);
+                localStorage.setItem('stakCoins', this.state.coins);
+                const col = this.state.mouseX;
+                for(let r=0; r<ROWS; r++) { if(this.state.grid[col][r]) { this.pop(col*CELL + CELL/2, r*CELL + CELL/2, '#fff', 20); this.state.grid[col][r] = null; } }
+                this.updateUI();
+            }
+        },
+
+        check() {
+            let found = [];
+            for(let c=0; c<COLS; c++) {
+                for(let r=0; r<ROWS-2; r++) {
+                    let t=this.state.grid[c][r], m=this.state.grid[c][r+1], b=this.state.grid[c][r+2];
+                    if(t && m && b && !t.dead && t.col === b.col && t.col !== m.col) { found.push({c,r}, {c,r:r+2}, {c,r:r+1}); }
+                }
+            }
+            if(found.length > 0) {
+                this.vibrate(50);
+                this.state.score += 100; this.state.coins += 5;
+                localStorage.setItem('stakCoins', this.state.coins);
+                this.state.floatingTexts.push({ x: found[1].c*CELL + CELL/2, y: found[1].r*CELL, t1: "+100", t2: "+5 🟡", life: 1.0 });
+                found.forEach(p => this.state.grid[p.c][p.r].dead = true);
+                setTimeout(() => {
+                    found.forEach(p => { if(this.state.grid[p.c][p.r]) {
+                        this.pop(p.c*CELL+CELL/2, p.r*CELL+CELL/2, COLORS[this.state.grid[p.c][p.r].col], 10);
+                        this.pop(p.c*CELL+CELL/2, p.r*CELL+CELL/2, '#FFD700', 8); 
+                        this.state.grid[p.c][p.r] = null; 
+                    }});
+                    this.gravity(); this.updateUI();
+                    if(this.state.score >= this.state.target) this.win();
+                    else setTimeout(() => this.check(), 150);
+                }, 200);
+            }
+        },
+
+        gravity() { for(let c=0; c<COLS; c++) { let colArr = []; for(let r=ROWS-1; r>=0; r--) if(this.state.grid[c][r]) colArr.push(this.state.grid[c][r]); for(let r=ROWS-1; r>=0; r--) this.state.grid[c][r] = colArr[ROWS-1-r] || null; } },
+
+        pop(x, y, color, count) {
+            for(let i=0; i<count; i++) this.state.particles.push({ x, y, c: color, vx: (Math.random()-0.5)*15, vy: (Math.random()-0.5)*15, l: 1.0, s: Math.random()*4+2 });
+        },
+
+        win() { this.state.playing = false; document.getElementById('win-screen').classList.remove('hidden'); },
+        gameOver() { this.state.playing = false; document.getElementById('final-score').innerText = this.state.score; document.getElementById('game-over').classList.remove('hidden'); },
+
+        update() {
+            if(this.state.falling) {
+                this.state.falling.y += this.state.speed;
+                if(this.state.falling.y >= this.state.falling.ty) {
+                    const f = this.state.falling; this.state.grid[f.c][f.r] = { col: f.col, t: Date.now(), dead: false };
+                    this.state.falling = null; this.check();
+                }
+            }
+            this.state.floatingTexts.forEach((t, i) => { t.y -= 1.8; t.life -= 0.015; if(t.life <= 0) this.state.floatingTexts.splice(i, 1); });
+            this.state.particles.forEach((p, i) => { p.x+=p.vx; p.y+=p.vy; p.l-=0.04; if(p.l<=0) this.state.particles.splice(i,1); });
+        },
+
+        draw() {
+            this.ctx.clearRect(0,0,this.canvas.width, this.canvas.height);
+            for(let c=0; c<COLS; c++) for(let r=0; r<ROWS; r++) if(this.state.grid[c][r]) this.drawBlock(c*CELL, r*CELL, this.state.grid[c][r]);
+            if(this.state.falling) this.drawBlock(this.state.falling.x, this.state.falling.y, {col:this.state.falling.col});
+            if(this.state.playing && !this.state.falling) this.drawBlock(this.state.mouseX*CELL, 0, {col:this.state.active.c});
+            this.state.floatingTexts.forEach(t => { this.ctx.globalAlpha = t.life; this.ctx.fillStyle = "#fff"; this.ctx.font = "bold 24px sans-serif"; this.ctx.fillText(t.t1, t.x - 20, t.y); this.ctx.fillStyle = "#FFD700"; this.ctx.font = "bold 20px sans-serif"; this.ctx.fillText(t.t2, t.x - 20, t.y + 25); });
+            this.ctx.globalAlpha = 1.0;
+            this.state.particles.forEach(p => { this.ctx.fillStyle=p.c; this.ctx.globalAlpha=p.l; this.ctx.beginPath(); this.ctx.arc(p.x,p.y,p.s,0,Math.PI*2); this.ctx.fill(); });
+        },
+
+        drawBlock(x, y, b) {
+            const p = 5, s = CELL - p*2;
+            const elapsed = Date.now() - (b.t || 0);
+            let sq = (elapsed < 150) ? Math.sin((elapsed/150)*Math.PI)*12 : 0;
+            this.ctx.save(); this.ctx.translate(x + CELL/2, y + CELL/2);
+            this.ctx.fillStyle = b.dead && (Math.floor(Date.now()/40)%2) ? "#fff" : COLORS[b.col];
+            this.ctx.beginPath(); this.ctx.roundRect(-s/2 - sq/2, -s/2 + sq, s + sq, s - sq, 20); this.ctx.fill();
+            this.ctx.fillStyle = 'rgba(255,255,255,0.2)'; this.ctx.roundRect(-s/2+6, -s/2+6, s-12, 16, 6); this.ctx.fill();
+            this.ctx.restore();
+        },
+
+        updateUI() {
+            document.getElementById('score').innerText = this.state.score;
+            document.getElementById('target').innerText = this.state.target;
+            document.getElementById('ui-lvl').innerText = this.state.level;
+            document.getElementById('ui-best').innerText = localStorage.getItem('stakBest') || 0;
+            document.getElementById('ui-coins').innerText = this.state.coins;
+            document.getElementById('ui-bomb').disabled = (this.state.coins < 50);
+        },
+
+        loop() { if(!this.state.playing) return; this.update(); this.draw(); requestAnimationFrame(() => this.loop()); }
+    };
+    Game.init();
+</script>
+</body>
+</html>
